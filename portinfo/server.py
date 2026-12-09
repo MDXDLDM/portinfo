@@ -5,13 +5,10 @@ from __future__ import annotations
 import json
 import os
 import threading
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-
-import psutil
 
 from . import __version__, actions, store
 from .collector import build_snapshot, invalidate
@@ -181,16 +178,8 @@ class Handler(BaseHTTPRequestHandler):
         if not result.get("ok"):
             self._json({"ok": False, "error": result.get("message", "结束失败")}, 400)
             return
-        deadline = time.time() + 3.0
-        while time.time() < deadline and psutil.pid_exists(pid):
-            time.sleep(0.1)
-        self._json(
-            {
-                "ok": True,
-                "message": result.get("message", "已结束"),
-                "port_freed": not psutil.pid_exists(pid),
-            }
-        )
+        # kill_process 返回成功时已确认进程退出，这里不再重复等待
+        self._json({"ok": True, "message": result.get("message", "已结束"), "port_freed": True})
 
     def _handle_open(self, payload: dict) -> None:
         result = actions.open_path(payload.get("path"))

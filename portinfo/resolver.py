@@ -180,13 +180,24 @@ _NAME_KIND = {
 }
 
 _MARKER_CACHE: dict[str, tuple[float, Optional[str]]] = {}
+_PROJECT_CACHE: dict[str, tuple[float, tuple[Optional[str], Optional[str], Optional[str]]]] = {}
+_CACHE_TTL = 60.0
+_CACHE_LIMIT = 512
+
+
+def _cache_put(cache: dict[str, Any], key: str, value: Any) -> None:
+    """写入缓存；超过上限时淘汰最旧的一批条目，避免长期运行后无限增长。"""
+    if len(cache) >= _CACHE_LIMIT:
+        for stale in list(cache)[: _CACHE_LIMIT // 4]:
+            cache.pop(stale, None)
+    cache[key] = value
 
 
 def _manifest_at(directory: Path) -> Optional[str]:
     key = str(directory).lower()
     now = time.time()
     cached = _MARKER_CACHE.get(key)
-    if cached and now - cached[0] < 60:
+    if cached and now - cached[0] < _CACHE_TTL:
         return cached[1]
     marker: Optional[str] = None
     try:
@@ -202,7 +213,7 @@ def _manifest_at(directory: Path) -> Optional[str]:
                         break
     except OSError:
         pass
-    _MARKER_CACHE[key] = (now, marker)
+    _cache_put(_MARKER_CACHE, key, (now, marker))
     return marker
 
 
@@ -224,7 +235,18 @@ def _is_forbidden(path: Path) -> bool:
 
 
 def find_project(start: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """向上查找项目根，返回 (项目根, 仓库根, 标记文件名)。"""
+    """向上查找项目根，返回 (项目根, 仓库根, 标记文件名)。结果按起始路径缓存。"""
+    key = start.lower()
+    now = time.time()
+    cached = _PROJECT_CACHE.get(key)
+    if cached and now - cached[0] < _CACHE_TTL:
+        return cached[1]
+    result = _find_project(start)
+    _cache_put(_PROJECT_CACHE, key, (now, result))
+    return result
+
+
+def _find_project(start: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
     try:
         path = Path(start)
         if path.is_file():

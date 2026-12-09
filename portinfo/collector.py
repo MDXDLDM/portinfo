@@ -26,13 +26,16 @@ class ProcInfo:
     create_time: Optional[float]
 
 
-_proc_cache: dict[int, tuple[Optional[float], ProcInfo]] = {}
+_proc_cache: dict[int, tuple[Optional[float], ProcInfo, float]] = {}
 _name_cache: dict[int, Optional[str]] = {}
 _ancestry_cache: dict[int, tuple[Optional[float], list[dict[str, Any]]]] = {}
 _snapshot_cache: Optional[tuple[float, dict[str, Any]]] = None
 _lock = threading.RLock()
 
 _SNAPSHOT_TTL = 0.8
+# 权限受限进程的 create_time 会回退到较慢的系统级查询，缓存一段时间再校验，
+# 避免每 2 秒轮询都重复付出这个开销。PID 复用由 kill 前的 create_time 复核兜底。
+_PROC_VALIDATE_TTL = 30.0
 
 
 def _safe(getter, default=None):
@@ -75,6 +78,12 @@ def _name_of(pid: int) -> Optional[str]:
 
 
 def get_proc(pid: int) -> ProcInfo:
+    now = time.time()
+    with _lock:
+        cached = _proc_cache.get(pid)
+        if cached is not None and now - cached[2] < _PROC_VALIDATE_TTL:
+            return cached[1]
+
     try:
         process = psutil.Process(pid)
         created = _safe(process.create_time)
@@ -86,6 +95,7 @@ def get_proc(pid: int) -> ProcInfo:
     with _lock:
         cached = _proc_cache.get(pid)
         if cached and cached[0] == created:
+            _proc_cache[pid] = (cached[0], cached[1], now)
             return cached[1]
 
     info = ProcInfo(
@@ -98,7 +108,7 @@ def get_proc(pid: int) -> ProcInfo:
         create_time=created,
     )
     with _lock:
-        _proc_cache[pid] = (created, info)
+        _proc_cache[pid] = (created, info, now)
         if info.name:
             _name_cache[pid] = info.name
         if len(_proc_cache) > 800:
