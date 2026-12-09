@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PortInfo · 端口进程管理器</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <rect x="3" y="3" width="8" height="8" rx="2"></rect>
+          <rect x="13" y="3" width="8" height="5" rx="2"></rect>
+          <rect x="13" y="10" width="8" height="11" rx="2"></rect>
+          <rect x="3" y="13" width="8" height="8" rx="2"></rect>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>PortInfo</h1>
+        <p>端口 / 进程 → 项目 映射</p>
+      </div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="top-actions">
+      <span class="live" id="live"><span class="live-dot"></span><span class="live-text">连接中</span></span>
+      <button class="btn ghost" id="refresh" title="立即刷新">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+          <path d="M21 3v6h-6"></path>
+        </svg>
+        刷新
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="warnings" id="warnings"></div>
+
+    <section class="toolbar">
+      <label class="search">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input id="search" type="search" placeholder="搜索端口 / PID / 进程 / 项目路径" spellcheck="false" autocomplete="off">
+      </label>
+
+      <div class="segmented" id="view-toggle" role="tablist" aria-label="视图切换">
+        <button class="active" data-view="port" role="tab" aria-selected="true">按端口</button>
+        <button data-view="process" role="tab" aria-selected="false">按进程</button>
+      </div>
+
+      <label class="check"><input type="checkbox" id="only-dev"> 只看开发</label>
+      <label class="check"><input type="checkbox" id="show-system"> 显示系统进程</label>
+      <span class="result-count" id="result-count"></span>
+    </section>
+
+    <section class="table-wrap" id="table-wrap">
+      <div id="table" aria-live="polite"></div>
+    </section>
+
+    <footer class="footer">
+      <span id="generated">等待数据…</span>
+      <span class="footer-sep">·</span>
+      <span>每 2 秒自动刷新</span>
+      <span class="footer-sep">·</span>
+      <span>所有操作均校验 PID + 创建时间</span>
+      <span class="footer-right" id="version"></span>
+    </footer>
+  </main>
+
+  <!-- 详情抽屉 -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-heading">
+        <div class="drawer-title" id="drawer-title"></div>
+        <div class="drawer-sub" id="drawer-sub"></div>
+      </div>
+      <button class="icon-btn" id="drawer-close" title="关闭" aria-label="关闭">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M6 6l12 12M18 6L6 18"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <div class="drawer-foot" id="drawer-foot"></div>
+  </aside>
+
+  <!-- 结束进程确认 -->
+  <div class="modal-backdrop" id="kill-modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="kill-title">
+      <div class="modal-head">
+        <h2 id="kill-title">结束进程</h2>
+        <button class="icon-btn" data-close="kill" title="关闭" aria-label="关闭">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="kill-body"></div>
+      <label class="check tree-check"><input type="checkbox" id="kill-tree" checked> 同时结束子进程（taskkill /T）</label>
+      <div class="modal-error" id="kill-error"></div>
+      <div class="modal-foot">
+        <button class="btn ghost" data-close="kill">取消</button>
+        <button class="btn danger" id="kill-confirm">确认结束</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手动关联项目目录 -->
+  <div class="modal-backdrop" id="map-modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <div class="modal-head">
+        <h2 id="map-title">手动关联项目目录</h2>
+        <button class="icon-btn" data-close="map" title="关闭" aria-label="关闭">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="map-proc" id="map-proc"></div>
+        <label class="field-label" for="map-input">项目根目录（绝对路径）</label>
+        <input class="text-input" id="map-input" spellcheck="false" autocomplete="off" placeholder="D:\Github\my-project">
+        <p class="hint">手动关联优先级最高，会覆盖自动识别结果。签名基于进程名 + 命令行 + 工作目录，进程启动方式变化后需重新关联。</p>
+        <div class="modal-error" id="map-error"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost danger-text" id="map-remove">移除关联</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" data-close="map">取消</button>
+        <button class="btn primary" id="map-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
